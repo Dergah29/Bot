@@ -1,0 +1,12 @@
+strategy,PASS,dev_lcb_R,hold_R,bh_q,indep_R,dev_n,dev_lcb,hold_pos,bh,beats_null,indep_pos
+S0,False,-0.078,0.106,0.305,0.054,True,False,True,False,True,True
+S1,False,-0.15,0.063,0.398,-0.065,True,False,True,False,True,False
+S2,False,-0.064,-0.048,0.999,-0.025,True,False,False,False,False,False
+S3,False,-0.266,0.054,0.466,0.039,True,False,True,False,True,True
+S4,False,-0.194,-0.199,0.999,-0.136,True,False,False,False,False,False
+S5,False,-0.14,0.071,0.398,0.093,True,False,True,False,True,True
+S6,False,-0.162,-0.138,0.999,-0.146,True,False,False,False,False,False
+S7,False,-0.174,0.151,0.142,0.027,True,False,True,False,True,True
+Q1,False,-0.189,-0.016,0.982,0.001,True,False,False,False,False,True
+G1,False,-0.047,0.041,0.426,-0.061,True,False,True,False,True,False
+D1,False,-0.097,-0.057,0.999,-0.091,True,False,False,False,False,False
