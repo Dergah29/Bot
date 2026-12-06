@@ -15,3 +15,12 @@ V24 state faylı V25 ilə uyğun deyil (format dəyişib) – V25 boş state qov
 
 ## Funding
 Backtest və shadow funding-i real settlement vaxtlarında hesablayır (long müsbət dərəcədə ödəyir). Strategiyalar xərc, slippage və funding daxil olmaqla qiymətləndirilir.
+
+## CANLI rejim (real pul) – `smartfive25/live.py`
+Strategiya yalnız S0, risk hər əməliyyatda 0,5 % (real balansdan), marja limiti 50 USDC (125x), 1 mövqe, gündə maks. 2, gün −2R / həftə −4R dayanma,
+**ümumi brüt zərər 50 USDC-də qalıcı dayanma**. Açarlar köhnə botun `/root/smartfive-v7-live/runtime/config.json` faylından oxunur (heç yerdə çap olunmur).
+    .venv/bin/python -m smartfive25.live --check                       # yalnız oxuyur, heç nə göndərmir
+    SMARTFIVE25_LIVE=I_UNDERSTAND_REAL_MONEY_IS_AT_RISK .venv/bin/python -m smartfive25.live --order-test   # 1 uzaq limit + 1 uzaq stop qoyur və ləğv edir
+    systemd: smartfive25-live.service (Environment=SMARTFIVE25_LIVE=...; ExecStart=... -m smartfive25.live --live --state /opt/sf25/smartfive_v25/live_state)
+Dayandırmaq: `touch /opt/sf25/smartfive_v25/live_state/STOP` (yeni giriş yoxdur, açıq mövqe öz stop/TP-si ilə idarə olunur) və ya `systemctl stop smartfive25-live` (Binance-dəki stop qalır).
+Jurnal: `live_state/journal_S0.jsonl` (entry_placed, stop_placed, tp_placed, closed + real PnL), `live_state/status.json`.
