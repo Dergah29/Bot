@@ -6,7 +6,7 @@ from smartfive25.live import LiveTrader, live_cfg
 from smartfive25 import broker as BR
 
 class FakeEx:
-    def __init__(self): self.orders = {}; self.algos = {}; self.pos = {}; self.calls = []; self.income = dict(REALIZED_PNL=0.0, COMMISSION=0.0, FUNDING_FEE=0.0); self.reject_stop = False; self.down = False; self.mark = {}
+    def __init__(self): self.orders = {}; self.algos = {}; self.pos = {}; self.calls = []; self.income = dict(REALIZED_PNL=0.0, COMMISSION=0.0, FUNDING_FEE=0.0); self.reject_stop = False; self.down = False; self.mark = {}; self.manual_orders = []
     def _c(self, *a):
         self.calls.append(a)
         if self.down: raise RuntimeError('network down')
@@ -26,6 +26,7 @@ class FakeEx:
     def positions(self): self._c('positions'); return {s: dict(qty=q, entry=0, mark=self.mark.get(s, 0.0)) for s, q in self.pos.items() if q}
     def market_close(self, sym, side, qty, cid): self._c('market', cid, qty); self.pos[sym] = 0.0; return dict(ok=True)
     def realized(self, sym, since): self._c('income'); return dict(self.income)
+    def open_orders(self, sym=None): self._c('open_orders'); return [dict(cid=c, sym=o['sym'], algo=False) for c, o in self.orders.items() if o['status'] in ('NEW', 'PARTIALLY_FILLED') and (sym is None or o['sym'] == sym)] + list(self.manual_orders)
     # test helpers
     def fill(self, cid, q, sym='ETHUSDC', side=1):
         o = self.orders[cid]; o['executed'] = q; o['status'] = 'FILLED' if q >= o['qty'] - 1e-12 else 'PARTIALLY_FILLED'; self.pos[sym] = side * q
@@ -137,3 +138,10 @@ def test_net_loss_cap_50_halts_runner_logic():
         e.on_result(dict(sym='ETHUSDC', side=1, setup='S0', t_signal=3600 * i, t_fill=0, t_exit=3600 * i + 60, exit='x', net_bps=0, stop_bps=150, R=u / 10, usdc=float(u), notional=640, eligible=True, hold_min=1, fund_bps=0))
         if i < 6: assert not e.halted
     assert e.halted and e.net_pnl == -54 and e.gross_loss == 60                                           # NET -54 <= -50 -> permanent stop
+
+def test_manual_position_or_order_blocks_entry(env):
+    ex, tr, logs = env; ex.pos['ETHUSDC'] = 0.5                                                   # user's own manual position
+    assert not tr.open(mk(), 0) and logs[-1]['reason'] == 'foreign_position_or_order' and not [c for c in ex.calls if c[0] == 'entry']
+    ex.pos['ETHUSDC'] = 0; ex.manual_orders = [dict(cid='web_123', sym='ETHUSDC', algo=False)]      # user's own open order
+    assert not tr.open(mk(), 10) and logs[-1]['reason'] == 'foreign_position_or_order'
+    ex.manual_orders = []; assert tr.open(mk(), 20)

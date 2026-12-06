@@ -62,6 +62,10 @@ class LiveTrader:
     # ---------------- entry ----------------
     def open(self, o: Order, now):
         if self.halted: self.log(dict(kind='reject', t=now, sym=o.sym, reason='technical_halt')); return False
+        try:                                                                       # manual trading on the same account: never mix with a foreign position/order
+            pos = self.b.positions().get(o.sym, {}).get('qty', 0.0); oo = [x for x in self.b.open_orders(o.sym) if not x['cid'].startswith('sf25')]
+        except Exception as e: self.log(dict(kind='reject', t=now, sym=o.sym, reason='account_state_unknown')); return False
+        if abs(pos) > 0 or oo: self.log(dict(kind='reject', t=now, sym=o.sym, reason='foreign_position_or_order', qty=pos, orders=len(oo))); return False
         base = f'sf25-{o.sym[:3]}-{int(o.t) // 60 % 10**7}'
         self.t = dict(phase='pending', sym=o.sym, side=o.side, base=base, entry_cid=base + '-e', stops=[], tp_cid=None, stop=o.stop, tp=o.tp, qty=o.qty,
                       order=asdict(o), t_placed=now, t_fill=None, filled=0.0, stop_qty=0.0, unknown_since=None, exit=None)
