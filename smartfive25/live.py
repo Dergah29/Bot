@@ -226,9 +226,16 @@ def main():
         r = order_test(broker, cfg.symbols[1] if len(cfg.symbols) > 1 else cfg.symbols[0])
         for n, good, info in r: print(('PASS ' if good else 'FAIL ') + n, info)
         sys.exit(0 if all(g for _, g, _ in r) else 1)
-    for s in cfg.symbols: broker.set_leverage(s, cfg.leverage)
+    lev = {}
+    for s in cfg.symbols:
+        try: lev[s] = broker.set_leverage(s, cfg.leverage)
+        except Exception as e: print('WARN', s, repr(e)[:200]); lev[s] = None
+    print('leverage:', lev)
+    bad = [s for s, v in lev.items() if not v]
+    if bad: cfg.symbols = tuple(s for s in cfg.symbols if s not in bad); print('WARN symbols disabled (leverage not confirmed):', bad)
+    if not cfg.symbols: sys.exit('no tradable symbol left')
     feed = BinanceFeed(base=base); feed.sync_time(); run = LiveRunner(cfg, feed, broker, a.state); last = 0
-    run.event(kind='live_start', base=base, symbols=list(cfg.symbols))
+    run.event(kind='live_start', base=base, symbols=list(cfg.symbols), leverage=lev)
     while True:
         try:
             if time.time() - last > 3600: feed.sync_time(); broker.sync_time(); last = time.time()

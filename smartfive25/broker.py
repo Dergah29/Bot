@@ -115,9 +115,17 @@ class Broker:
         r = self._req('GET', '/fapi/v1/commissionRate', {'symbol': sym}, signed=True)
         return None if r.get('error') else (float(r['makerCommissionRate']), float(r['takerCommissionRate']))
     # ---------------- state-changing (guarded) ----------------
+    def max_leverage(self, sym):
+        r = self._req('GET', '/fapi/v1/leverageBracket', dict(symbol=sym), signed=True)
+        rows = r if isinstance(r, list) else []
+        br = next((x for x in rows if x.get('symbol') == sym), {}).get('brackets', [])
+        return int(max((b.get('initialLeverage', 0) for b in br), default=0)) or None
     def set_leverage(self, sym, lev):
-        r = self._req('POST', '/fapi/v1/leverage', dict(symbol=sym, leverage=lev), signed=True)
-        if r.get('error') or int(r.get('leverage', 0)) != lev: raise RuntimeError(f'leverage not confirmed for {sym}: {r.get("code")}')
+        """sets min(requested, symbol maximum). Returns the leverage actually confirmed by the exchange (sizing never depends on it)."""
+        mx = self.max_leverage(sym); use = min(lev, mx) if mx else lev
+        r = self._req('POST', '/fapi/v1/leverage', dict(symbol=sym, leverage=use), signed=True)
+        if r.get('error'): raise RuntimeError(f'leverage {use}x rejected for {sym}: {r.get("code")} {r.get("msg")}')
+        return int(r.get('leverage', use))
     def entry(self, sym, side, qty, price, cid):
         f = self.filters[sym]; q = floor_step(qty, f['step']); px = floor_step(price, f['tick']) if side == 1 else ceil_step(price, f['tick'])
         r = self._req('POST', '/fapi/v1/order', dict(symbol=sym, side='BUY' if side == 1 else 'SELL', type='LIMIT', timeInForce='GTX', quantity=fmt(q), price=fmt(px), newClientOrderId=cid), signed=True)
