@@ -1,0 +1,20 @@
+name: V26 paper tests
+on:
+  push:
+    branches: [smartfive-v26]
+  pull_request:
+    branches: [main]
+    paths: ['smartfive25/v26_*.py', 'tests/test_v26.py', 'requirements.txt', '.github/workflows/v26-tests.yml']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest tests/test_v26.py -q
