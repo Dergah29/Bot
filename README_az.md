@@ -24,3 +24,9 @@ Strategiya yalnız S0, risk hər əməliyyatda 0,5 % (real balansdan), marja lim
     systemd: smartfive25-live.service (Environment=SMARTFIVE25_LIVE=...; ExecStart=... -m smartfive25.live --live --state /opt/sf25/smartfive_v25/live_state)
 Dayandırmaq: `touch /opt/sf25/smartfive_v25/live_state/STOP` (yeni giriş yoxdur, açıq mövqe öz stop/TP-si ilə idarə olunur) və ya `systemctl stop smartfive25-live` (Binance-dəki stop qalır).
 Jurnal: `live_state/journal_S0.jsonl` (entry_placed, stop_placed, tp_placed, closed + real PnL), `live_state/status.json`.
+
+### Canlı parametrlər (2026-12-06, istifadəçi tələbi)
+Hər əməliyyatda maks. zərər 10 USDC, XALIS −50 USDC-də qalıcı dayanma, gündəlik say limiti yoxdur, eyni anda 2 mövqe (eyni coin-də 1), limit giriş + limit TP 1,5R,
+marja ≤ 50 USDC (125x, coin maksimumu). `--trail`: TP 3R, +1R-də stop başabaşa, sonra ən yaxşı qiymətdən 1R geridə izləyir.
+Backtest (S0, 10 USDC risk, `research/live_config_v25.py`): 2 mövqe/1,5R TP: +0,51 / +0,78 / +0,57 USDC/əməliyyat (dev/holdout/2022-23), maks. drawdown 142–219 USDC;
+trailing: +0,57 / +0,26 / +0,24 – holdout və 2022-23-də daha pis. Heç biri statistik sübut deyil (t ≈ 0,5–1,4).

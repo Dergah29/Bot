@@ -20,8 +20,12 @@ from .engine import Order
 from .shadow import Shadow, BinanceFeed, FeedError
 from .broker import Broker, load_keys, MAINNET, TESTNET, Uncertain, LiveDisabled
 
-def live_cfg(symbols=None):
-    return Cfg(symbols=tuple(symbols or ('BTCUSDC', 'ETHUSDC', 'SOLUSDC', 'BNBUSDC', 'XRPUSDC')), strategies=('S0',), risk_pct=0.005, loss_cap=50.0, monitor=False)
+def live_cfg(symbols=None, trail=False):
+    """User settings 2026-12-06: max loss 10 USDC per trade, stop forever at NET -50 USDC, no daily trade-count limit, up to 2 positions, limit in / limit TP.
+    trail=True: TP 3R, stop to breakeven at +1R, then trails 1R behind the best price (backtest: worse than the plain 1.5R TP - see README)."""
+    kw = dict(tp_R=3.0, trail_be_R=1.0, trail_R=1.0) if trail else {}
+    return Cfg(symbols=tuple(symbols or ('BTCUSDC', 'ETHUSDC', 'SOLUSDC', 'BNBUSDC', 'XRPUSDC')), strategies=('S0',), risk_usdc=10.0, loss_cap=50.0, loss_cap_mode='net',
+               max_positions=2, max_trades_day=0, monitor=False, **kw)
 
 class LiveTrader:
     """Exchange-side lifecycle of ONE trade at a time. Broker-agnostic (tests use a fake broker)."""
@@ -114,6 +118,18 @@ class LiveTrader:
     def _poll_open(self, now):
         t = self.t; pos = self.b.positions().get(t['sym'], {}).get('qty', 0.0); t['unknown_since'] = None
         if abs(pos) == 0: return self._finish(now)
+        if t['phase'] == 'open' and self.cfg.trail_be_R and t['stops']:
+            mark = self.b.positions().get(t['sym'], {}).get('mark', 0.0)
+            if mark > 0:
+                o = t['order']; sd = t['side']; R_px = o['limit'] * (o['stop_bps'] + self.cfg.exit_cost_bps) / 1e4
+                t['peak'] = mark if t.get('peak') is None else (max(t['peak'], mark) if sd == 1 else min(t['peak'], mark))
+                if sd * (t['peak'] - o['limit']) / R_px >= self.cfg.trail_be_R:
+                    be = o['limit'] * (1 + sd * self.cfg.exit_cost_bps / 1e4); new = t['peak'] - sd * self.cfg.trail_R * R_px
+                    new = max(new, be) if sd == 1 else min(new, be)
+                    if sd * (new - t['stop']) >= 0.1 * R_px:                     # move only in steps >= 0.1R (fewer order replacements)
+                        old = t['stop']; t['stop'] = new
+                        if self._protect(abs(pos), now): self.log(dict(kind='trail', t=now, old_stop=old, new_stop=new, peak=t['peak']))
+                        else: return None
         if t['phase'] == 'open':
             s = self.b.algo(t['stops'][-1]) if t['stops'] else dict(status='NOT_FOUND')
             if s['status'] in ('CANCELED', 'NOT_FOUND', 'EXPIRED', 'REJECTED'):
@@ -145,28 +161,49 @@ class LiveTrader:
         return res
 
 class LiveRunner(Shadow):
+    """Signals from the shared Shadow pipeline; one LiveTrader per open symbol (max cfg.max_positions)."""
     def __init__(self, cfg, feed, broker, state_dir):
         super().__init__(cfg, feed, state_dir)
-        self.trader = LiveTrader(broker, cfg, self.books['S0'].log); self.broker = broker; self.quote = cfg.symbols[0][-4:]
+        self.broker = broker; self.quote = cfg.symbols[0][-4:]; self.traders = {}; self.halted = None; b = self.books['S0']; b.pos = None
         sf = self.S / 'live.json'
-        if sf.exists(): self.trader.load(json.loads(sf.read_text()))
-        b = self.books['S0']; b.pos = None; b.eng.busy_until = (1 << 62) if self.trader.t else -1
+        if sf.exists():
+            d = json.loads(sf.read_text()); self.halted = d.get('halted')
+            if 'trade' in d: d = dict(trades={(d['trade'] or {}).get('sym', '_'): dict(trade=d['trade'], halted=d.get('halted'))} if d.get('trade') else {}, halted=d.get('halted'))
+            for sym, td in d.get('trades', {}).items():
+                tr = LiveTrader(broker, cfg, b.log); tr.load(td); self.traders[sym] = tr
+        b.eng.slots = {}
+        for sym, tr in self.traders.items():
+            if tr.t: b.eng.occupy(sym)
+    def tf_snapshot(self, sym):
+        from .shadow import tf_view
+        out = {}
+        for iv in ('1m', '5m', '15m'):
+            try: v = tf_view(self.feed.klines(sym, iv, 300)); out[iv] = {k: v.get(k) for k in ('ema_trend', 'structure', 'break_state', 'swing_high', 'swing_low')}
+            except Exception as e: out[iv] = dict(status='data_missing')
+        return out
     def hourly(self, hour):
         b = self.books['S0']
-        if self.trader.halted or (self.S / 'STOP').exists():
-            b.log(dict(kind='reject', t=hour, sym='*', reason='halted:' + (self.trader.halted or {}).get('reason', 'STOP file'))); b.eng.last_signal_t = max(b.eng.last_signal_t, hour); self.last_hour = hour; return
-        try: b.eng.equity = self.broker.balance(self.quote)[0]                     # size from the REAL wallet balance
+        if self.halted or (self.S / 'STOP').exists():
+            b.log(dict(kind='reject', t=hour, sym='*', reason='halted:' + (self.halted or {}).get('reason', 'STOP file'))); b.eng.last_signal_t = max(b.eng.last_signal_t, hour); self.last_hour = hour; return
+        try: b.eng.equity = self.broker.balance(self.quote)[0]
         except Exception as e: b.log(dict(kind='reject', t=hour, sym='*', reason='balance_unavailable')); self.event(kind='error', t=hour, err=repr(e)[:150]); return
         super().hourly(hour)
     def _open(self, b, o):
         now = self.feed.now()
-        if not o.eligible: b.log(dict(kind='reject', t=o.t, sym=o.sym, reason='kill_switch_last50_mean_R<=0')); b.eng.busy_until = -1; return
-        if not self.trader.open(o, now): b.eng.busy_until = -1
+        if not o.eligible: b.log(dict(kind='reject', t=o.t, sym=o.sym, reason='kill_switch_last50_mean_R<=0')); b.eng.release(o.sym); return
+        b.log(dict(kind='analysis', t=o.t, sym=o.sym, side=o.side, tf=self.tf_snapshot(o.sym)))          # 1m/5m/15m structure at entry (information only)
+        tr = self.traders.get(o.sym) or LiveTrader(self.broker, self.cfg, b.log); self.traders[o.sym] = tr
+        if not tr.open(o, now): b.eng.release(o.sym)
     def manage(self, now):
-        res = self.trader.poll(now)
-        if res is not None: self.books['S0'].eng.on_result(res)
+        b = self.books['S0']
+        for sym, tr in list(self.traders.items()):
+            res = tr.poll(now)
+            if res is not None: b.eng.on_result(res)
+            if tr.halted and not self.halted: self.halted = tr.halted; b.log(dict(kind='halt', t=now, reason='global_after_' + tr.halted['reason']))
+        if b.eng.halted and not self.halted: self.halted = dict(reason='loss_cap_net_-50', t=now)
     def save(self):
-        super().save(); tmp = self.S / 'live.tmp'; tmp.write_text(json.dumps(self.trader.dump(), default=float)); tmp.replace(self.S / 'live.json')
+        super().save(); d = dict(halted=self.halted, trades={s: tr.dump() for s, tr in self.traders.items() if tr.t or tr.halted})
+        tmp = self.S / 'live.tmp'; tmp.write_text(json.dumps(d, default=float)); tmp.replace(self.S / 'live.json')
 
 def startup_checks(broker, cfg, state_dir, place=False):
     out = []; ok = True
@@ -185,10 +222,10 @@ def startup_checks(broker, cfg, state_dir, place=False):
     st = {}
     p = pathlib.Path(state_dir) / 'live.json'
     if p.exists(): st = json.loads(p.read_text())
-    own = (st.get('trade') or {}).get('sym')
+    own = set((st.get('trades') or {}).keys()) | ({(st.get('trade') or {}).get('sym')} if st.get('trade') else set())
     try:
         pos = {s: v for s, v in broker.positions().items() if s in cfg.symbols}
-        chk('no foreign position on traded symbols', all(s == own for s in pos), str(pos) if pos else 'flat')
+        chk('no foreign position on traded symbols', all(s in own for s in pos), str(pos) if pos else 'flat')
         oo = [o for o in broker.open_orders() if o['sym'] in cfg.symbols]
         chk('no foreign open orders on traded symbols', all(o['cid'].startswith('sf25') for o in oo), f'{len(oo)} open')
     except Exception as e: chk('positions/orders readable', False, repr(e)[:150])
@@ -213,11 +250,11 @@ def order_test(broker, sym):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--state', default='./live_state'); ap.add_argument('--check', action='store_true'); ap.add_argument('--order-test', action='store_true')
-    ap.add_argument('--live', action='store_true'); ap.add_argument('--testnet', action='store_true'); ap.add_argument('--symbols', default=''); ap.add_argument('--keys-file', default=None); a = ap.parse_args()
-    cfg = live_cfg([s for s in a.symbols.split(',') if s] or None); key, sec = load_keys(a.keys_file)
+    ap.add_argument('--live', action='store_true'); ap.add_argument('--testnet', action='store_true'); ap.add_argument('--symbols', default=''); ap.add_argument('--keys-file', default=None); ap.add_argument('--trail', action='store_true'); a = ap.parse_args()
+    cfg = live_cfg([s for s in a.symbols.split(',') if s] or None, a.trail); key, sec = load_keys(a.keys_file)
     base = TESTNET if a.testnet else MAINNET; enabled = a.live or a.order_test
     broker = Broker(key, sec, base, enabled=enabled); pathlib.Path(a.state).mkdir(parents=True, exist_ok=True)
-    print('endpoint:', base, '| symbols:', ','.join(cfg.symbols), '| strategy S0 | risk/trade', cfg.risk_pct * 100, '% | loss cap', cfg.loss_cap)
+    print('endpoint:', base, '| symbols:', ','.join(cfg.symbols), '| S0 | max loss/trade', cfg.risk_usdc, '| net loss cap', cfg.loss_cap, '| positions', cfg.max_positions, '| TP', cfg.tp_R, 'R | trail', bool(cfg.trail_be_R))
     ok, lines = startup_checks(broker, cfg, a.state); print('\n'.join(lines)); print('CHECK', 'OK' if ok else 'FAILED')
     if a.check: sys.exit(0 if ok else 1)
     if not ok: sys.exit('refusing to continue: startup checks failed')

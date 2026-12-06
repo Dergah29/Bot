@@ -27,10 +27,15 @@ class Cfg:
     fill_through_bps: float = 0.0       # maker fill needs price to trade THROUGH the limit by this much (queue-position proxy)
     max_cost_R: float = 0.25
     vol_halve: float = 1.4
-    max_trades_day: int = 2
+    max_trades_day: int = 2               # 0 = no daily trade-count limit
+    max_positions: int = 1
     day_stop_R: float = -2.0
     week_stop_R: float = -4.0
-    loss_cap: float = 100.0             # cumulative GROSS realized loss -> permanent halt (manual reset only)
+    loss_cap: float = 100.0             # cumulative realized loss -> permanent halt (manual reset only)
+    loss_cap_mode: str = 'gross'          # 'gross' = sum of losing trades, 'net' = net realized PnL <= -loss_cap
+    risk_usdc: float = 0.0                # >0: fixed max loss per trade in quote currency (overrides risk_pct)
+    trail_be_R: float = 0.0               # >0: move stop to breakeven at +trail_be_R, then trail
+    trail_R: float = 1.0                  # trailing distance in R
     kill_n: int = 50
     mmr: float = 0.004                  # maintenance margin rate assumption (lowest tier, approx.)
     liq_buffer: float = 2.0             # liquidation distance must be >= 2 x stop distance
@@ -44,9 +49,10 @@ class Cfg:
     def validate(self):
         assert not self.live_enabled, 'V25 is shadow-only'
         assert 0 < self.risk_pct <= 0.02, 'risk per trade must be in (0, 2 %]'
+        assert 0 <= self.risk_usdc <= 25, 'fixed risk per trade must be <= 25'
         assert self.max_margin * self.leverage <= 6250 + 1e-9, 'max notional above 6250'
         assert 0 < self.stop_min < self.stop_max <= 0.05 and self.tp_R > 0 and self.ttl_min >= 1
-        assert self.day_stop_R < 0 and self.week_stop_R < 0 and self.loss_cap > 0 and self.max_trades_day >= 1
+        assert self.day_stop_R < 0 and self.week_stop_R < 0 and self.loss_cap > 0 and self.max_trades_day >= 0 and 1 <= self.max_positions <= 3 and self.loss_cap_mode in ('gross', 'net')
         assert set(self.strategies) <= set(STRATEGIES), 'unknown strategy'
     @property
     def exit_cost_bps(self): return self.taker_bps + self.slip_bps

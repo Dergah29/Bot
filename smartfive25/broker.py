@@ -85,7 +85,7 @@ class Broker:
     def positions(self):
         r = self._req('GET', '/fapi/v3/positionRisk', signed=True)
         if not isinstance(r, list): raise RuntimeError('positions unavailable - never assume flat')
-        return {x['symbol']: dict(qty=float(x['positionAmt']), entry=float(x['entryPrice'])) for x in r if abs(float(x['positionAmt'])) > 0}
+        return {x['symbol']: dict(qty=float(x['positionAmt']), entry=float(x['entryPrice']), mark=float(x.get('markPrice') or 0)) for x in r if abs(float(x['positionAmt'])) > 0}
     def one_way_mode(self):
         r = self._req('GET', '/fapi/v1/positionSide/dual', signed=True)
         return isinstance(r, dict) and str(r.get('dualSidePosition')).lower() == 'false'

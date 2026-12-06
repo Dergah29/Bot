@@ -174,8 +174,8 @@ class Shadow:
                 if len(C):
                     for rec in C[C.avail == hour].to_dict('records'): self.books[n].log(dict(kind='signal', t=hour, **rec)); cands[n].append(rec)
         for n in active:
-            b = self.books[n]; o = b.eng.on_candidates(hour, cands[n])     # also marks the hour as processed (restart-safe)
-            if o is not None: self._open(b, o)
+            b = self.books[n]
+            for o in b.eng.on_candidates_multi(hour, cands[n]): self._open(b, o)     # also marks the hour as processed (restart-safe)
         self.last_hour = hour
     def monitor(self, minute):
         """1m / 5m / 15m / 1h market-structure snapshot for every symbol -> market.json (+ history in market.jsonl)."""
