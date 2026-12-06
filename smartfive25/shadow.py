@@ -96,7 +96,8 @@ def tf_view(k):
     H1, H2, L1, L2 = known_swings(h, l, 3, 3); hh, hl = H1[-1] > H2[-1], L1[-1] > L2[-1]
     struct = 'uptrend (HH+HL)' if hh and hl else 'downtrend (LH+LL)' if (not hh and not hl) else 'range/mixed'
     bos = 'up (close > last swing high)' if c[-1] > H1[-1] else 'down (close < last swing low)' if c[-1] < L1[-1] else 'inside'
-    return dict(close=c[-1], bar_close_utc=int(k.t.iloc[-1]), ema20=round(e20, 6), ema50=round(e50, 6), ema_trend='up' if e20 > e50 else 'down',
+    t_open = int(k.t.iloc[-1]); t_close = t_open + (int(k.t.iloc[-1] - k.t.iloc[-2]) if len(k) > 1 else 60)
+    return dict(close=c[-1], bar_open_utc=t_open, bar_close_utc=t_close, bar_close_baku=time.strftime('%Y-%m-%d %H:%M', time.gmtime(t_close + 4 * 3600)), ema20=round(e20, 6), ema50=round(e50, 6), ema_trend='up' if e20 > e50 else 'down',
                 swing_high=float(H1[-1]), swing_low=float(L1[-1]), prev_swing_high=float(H2[-1]), prev_swing_low=float(L2[-1]), structure=struct, break_state=bos)
 
 class Shadow:

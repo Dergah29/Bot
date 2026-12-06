@@ -248,7 +248,7 @@ def test_monitor_writes_1m_5m_15m_1h_structure(fake):
     snap = json.loads((d / 'market.json').read_text()); v = snap['ETHUSDC']
     assert set(v) == {'1m', '5m', '15m', '1h'} and snap['t'] == hour0
     for iv, mins in (('1m', 1), ('5m', 5), ('15m', 15), ('1h', 60)):
-        assert v[iv]['bar_close_utc'] + 60 * mins <= feed.now_s                      # closed bars only
+        assert v[iv]['bar_close_utc'] == v[iv]['bar_open_utc'] + 60 * mins and v[iv]['bar_close_utc'] <= feed.now_s   # closed bars only
         assert v[iv]['structure'] in ('uptrend (HH+HL)', 'downtrend (LH+LL)', 'range/mixed') and v[iv]['swing_low'] < v[iv]['swing_high']
     feed.fail = True; feed.now_s += 60; sh.step(feed.now_s); assert json.loads((d / 'market.json').read_text())['ETHUSDC']['5m']['status'] == 'data_missing'
 
