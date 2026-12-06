@@ -5,3 +5,4 @@ requests
 pytest
 numba
 scipy
+websocket-client>=1.8,<2
