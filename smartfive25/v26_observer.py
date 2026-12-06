@@ -50,6 +50,8 @@ def main():
         # Constructor compatibility checked separately; never enable mutations.
         key,secret=load_keys()
         broker=Broker(key,secret,enabled=False)
+        if not key or not secret: ap.error('read-only account credentials unavailable')
+        broker.sync_time()
         audit=account_audit(broker,syms)
         print(json.dumps(dict(event='account_audit',data=audit)),flush=True)
         fees={s:Fees(audit[s]['maker'],audit[s]['taker']) for s in syms}
