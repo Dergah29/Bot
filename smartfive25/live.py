@@ -229,9 +229,10 @@ def startup_checks(broker, cfg, state_dir, place=False):
     own = set((st.get('trades') or {}).keys()) | ({(st.get('trade') or {}).get('sym')} if st.get('trade') else set())
     try:
         pos = {s: v for s, v in broker.positions().items() if s in cfg.symbols}
-        chk('no foreign position on traded symbols', all(s in own for s in pos), str(pos) if pos else 'flat')
-        oo = [o for o in broker.open_orders() if o['sym'] in cfg.symbols]
-        chk('no foreign open orders on traded symbols', all(o['cid'].startswith('sf25') for o in oo), f'{len(oo)} open')
+        foreign = {k: v for k, v in pos.items() if k not in own}
+        out.append(('WARN ' if foreign else 'PASS ') + 'manual/foreign positions ' + (str(foreign) + ' -> those symbols are skipped until flat' if foreign else 'none'))
+        oo = [o for o in broker.open_orders() if o['sym'] in cfg.symbols and not o['cid'].startswith('sf25')]
+        out.append(('WARN ' if oo else 'PASS ') + f'manual open orders on traded symbols: {len(oo)}' + (' -> those symbols are skipped' if oo else ''))
     except Exception as e: chk('positions/orders readable', False, repr(e)[:150])
     for s in cfg.symbols:
         try:
