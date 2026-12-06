@@ -8,6 +8,11 @@ import numpy as np
 import pandas as pd
 from .strategies import ema, atr, known_swings
 
+H1_WARMUP = 1000
+H1_FETCH = 1200
+M5_WARMUP = 250
+M5_FETCH = 300
+
 @dataclass(frozen=True)
 class Setup:
     symbol: str
@@ -35,8 +40,8 @@ def closed(frame, interval, now, minimum=60):
 def candidate(symbol, h1, m15, m5, m1, now):
     """Return (Setup or None, reason). Require a breakout, later retest and next-price confirmation."""
     try:
-        H = closed(h1,3600,now,205); Q = closed(m15,900,now,70)
-        F = closed(m5,300,now,70); M = closed(m1,60,now,70)
+        H = closed(h1,3600,now,H1_WARMUP).tail(H1_FETCH); Q = closed(m15,900,now,70)
+        F = closed(m5,300,now,M5_WARMUP).tail(M5_FETCH); M = closed(m1,60,now,70)
     except (ValueError, KeyError, TypeError) as e:
         return None, 'data:' + str(e)
     hc = H.c.to_numpy(float); e50 = ema(hc,50); e200 = ema(hc,200)
